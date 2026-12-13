@@ -1,0 +1,5 @@
+*.exe
+*.test
+/dist/
+/sdsctl
+CLAUDE.md
