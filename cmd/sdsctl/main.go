@@ -9,11 +9,13 @@
 //	sdsctl [-addr IP] cmd "TDIV 1MS"
 //	sdsctl [-addr IP] keys "utility f6 f4" screen.png
 //	sdsctl [-addr IP] bodelist bode.csv
-//	sdsctl [-addr IP] relay [127.0.0.1:5025]
+//	sdsctl [-addr IP] relay [127.0.0.1:5025[,172.24.80.1:5025]]
 //
 // The address defaults to $SIGLENT_IP. relay holds one connection to the
 // scope and serves local programs from it, one at a time: point them at
 // the relay's address instead of the scope's (see relay.go for why).
+// Several listen addresses, comma-separated, share the one connection
+// (e.g. 127.0.0.1 for Windows programs and the host address WSL reaches).
 package main
 
 import (
@@ -30,7 +32,7 @@ import (
 func main() {
 	addr := flag.String("addr", os.Getenv("SIGLENT_IP"), "scope IP or host:port (default $SIGLENT_IP)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: sdsctl [-addr IP] idn | shot FILE.png | wave CH FILE.csv [single] [points N] | measure CH PARAM | query SCPI | cmd SCPI | keys SEQ FILE.png | bodelist FILE.csv | relay [LISTEN]")
+		fmt.Fprintln(os.Stderr, "usage: sdsctl [-addr IP] idn | shot FILE.png | wave CH FILE.csv [single] [points N] | measure CH PARAM | query SCPI | cmd SCPI | keys SEQ FILE.png | bodelist FILE.csv | relay [LISTEN[,LISTEN]]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

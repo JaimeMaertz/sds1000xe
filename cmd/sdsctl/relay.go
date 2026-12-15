@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -44,20 +45,46 @@ func newRelay(scopeAddr string) *relay {
 	}
 }
 
-// serve takes clients one at a time, in the order they connect. Later
-// clients wait in the listener's queue; their own timeouts still run.
-func (r *relay) serve(ln net.Listener) error {
+// serve takes clients from every listener one at a time, roughly in the
+// order they connect (one listener for Windows programs on 127.0.0.1 and
+// one on the address WSL reaches, say). Later clients wait; their own
+// timeouts still run. It returns when every listener is closed.
+func (r *relay) serve(lns ...net.Listener) error {
 	defer r.closeUp()
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return nil
+	conns := make(chan net.Conn)
+	errs := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func(ln net.Listener) {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					if errors.Is(err, net.ErrClosed) {
+						err = nil
+					}
+					errs <- err
+					return
+				}
+				conns <- c
 			}
-			return err
-		}
-		r.handle(c)
+		}(ln)
 	}
+	open := len(lns)
+	var first error
+	for open > 0 {
+		select {
+		case c := <-conns:
+			r.handle(c)
+		case err := <-errs:
+			open--
+			if err != nil && first == nil {
+				first = err
+				for _, ln := range lns { // one listener failing stops the relay
+					ln.Close()
+				}
+			}
+		}
+	}
+	return first
 }
 
 func (r *relay) handle(c net.Conn) {
@@ -176,15 +203,35 @@ func isTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
+// runRelay serves the scope on each comma-separated listen address.
 func runRelay(scope, listen string) error {
 	if _, _, err := net.SplitHostPort(scope); err != nil {
 		scope = net.JoinHostPort(scope, "5025")
 	}
-	ln, err := net.Listen("tcp", listen)
-	if err != nil {
-		return err
+	var lns []net.Listener
+	var names []string
+	for _, a := range strings.Split(listen, ",") {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(a); err != nil {
+			a = net.JoinHostPort(a, "5025")
+		}
+		ln, err := net.Listen("tcp", a)
+		if err != nil {
+			for _, l := range lns {
+				l.Close()
+			}
+			return err
+		}
+		lns = append(lns, ln)
+		names = append(names, ln.Addr().String())
+	}
+	if len(lns) == 0 {
+		return errors.New("relay: no address to listen on")
 	}
 	r := newRelay(scope)
-	r.logf("listening on %s for the scope at %s; point programs at %s (Ctrl+C stops)", ln.Addr(), scope, ln.Addr())
-	return r.serve(ln)
+	r.logf("listening on %s for the scope at %s; point programs there instead of the scope (Ctrl+C stops)", strings.Join(names, " and "), scope)
+	return r.serve(lns...)
 }

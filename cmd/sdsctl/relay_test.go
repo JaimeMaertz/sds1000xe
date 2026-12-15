@@ -231,3 +231,42 @@ func TestRelayDrainsLateReplies(t *testing.T) {
 		t.Fatalf("raw client read %q, want the SER2 identity", line)
 	}
 }
+
+// Two listeners (Windows programs and WSL, say) share the one scope
+// connection and still take turns.
+func TestRelayTwoListenersShareOneConnection(t *testing.T) {
+	f := newFakeScope(t)
+	var lns []net.Listener
+	for i := 0; i < 2; i++ {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lns = append(lns, ln)
+	}
+	r := newRelay(f.ln.Addr().String())
+	r.logf = t.Logf
+	stopped := make(chan struct{})
+	go func() { r.serve(lns...); close(stopped) }()
+	t.Cleanup(func() { lns[0].Close(); lns[1].Close(); <-stopped })
+
+	held, err := sds1000xe.Open(lns[0].Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 1)
+	go func() { got <- openID(t, lns[1].Addr().String()) }()
+	time.Sleep(300 * time.Millisecond)
+	select {
+	case s := <-got:
+		t.Fatalf("the second listener's client was served while the first held the scope: %q", s)
+	default:
+	}
+	held.Close()
+	if s := <-got; s != "SER2" {
+		t.Fatalf("second client: %q, want SER2", s)
+	}
+	if n := f.accepts.Load(); n != 1 {
+		t.Fatalf("the scope saw %d connections, want 1", n)
+	}
+}
