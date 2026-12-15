@@ -9,8 +9,11 @@
 //	sdsctl [-addr IP] cmd "TDIV 1MS"
 //	sdsctl [-addr IP] keys "utility f6 f4" screen.png
 //	sdsctl [-addr IP] bodelist bode.csv
+//	sdsctl [-addr IP] relay [127.0.0.1:5025]
 //
-// The address defaults to $SIGLENT_IP.
+// The address defaults to $SIGLENT_IP. relay holds one connection to the
+// scope and serves local programs from it, one at a time: point them at
+// the relay's address instead of the scope's (see relay.go for why).
 package main
 
 import (
@@ -27,7 +30,7 @@ import (
 func main() {
 	addr := flag.String("addr", os.Getenv("SIGLENT_IP"), "scope IP or host:port (default $SIGLENT_IP)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: sdsctl [-addr IP] idn | shot FILE.png | wave CH FILE.csv [single] [points N] | measure CH PARAM | query SCPI | cmd SCPI | keys SEQ FILE.png | bodelist FILE.csv")
+		fmt.Fprintln(os.Stderr, "usage: sdsctl [-addr IP] idn | shot FILE.png | wave CH FILE.csv [single] [points N] | measure CH PARAM | query SCPI | cmd SCPI | keys SEQ FILE.png | bodelist FILE.csv | relay [LISTEN]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -35,6 +38,14 @@ func main() {
 	if *addr == "" || len(args) == 0 {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if args[0] == "relay" {
+		listen := "127.0.0.1:5025"
+		if len(args) > 1 {
+			listen = args[1]
+		}
+		check(runRelay(*addr, listen))
+		return
 	}
 	switch args[0] { // check the command before taking the scope's only connection
 	case "idn", "shot", "wave", "measure", "keys", "bodelist", "query", "cmd":

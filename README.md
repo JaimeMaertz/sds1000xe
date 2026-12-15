@@ -51,6 +51,7 @@ sdsctl query "C1:VDIV?"
 sdsctl cmd "TDIV 1MS"
 sdsctl keys "utility f6 f4" screen.png # press front-panel keys, then save the screen
 sdsctl bodelist bode.csv               # Bode Plot II's data list, as point,freq_hz,gain_db,phase_deg
+sdsctl relay                           # hold one connection; serve local programs from 127.0.0.1:5025
 ```
 
 Key names for `keys`: `menu`, `f1`–`f6` (the softkeys, top to bottom), `utility`, `display`, `measure`, `acquire`, `cursors`, `saverecall`, `math`, `ref`, `decode`, `digital`, `ch1`–`ch4`, `auto`, `normal`, `single`, `trigsetup`, `runstop`, `autosetup`, `default`, `clear`, `history`, `roll`, `search`, `navigate`, `navleft`, `navstop`, `navright`, `print`, and the knobs `adjust`, `level`, `horizontal`, `hpos`, `vertical`, `vpos`. A knob takes a turn or a press after a colon: `adjust:+3`, `adjust:-1`, `adjust:0` (press).
@@ -64,6 +65,7 @@ Bode Plot II has no SCPI either, and Data → Save writes only to a USB stick. `
 ## Notes
 
 - **One client at a time.** The scope serves a single client on port 5025; a second can connect but gets no replies (`Open` returns `ErrNoReply`). Close the other program first.
+- **The scope runs out of connections.** On an SDS1104X-E (firmware 8.3.6.1.37R8) every connection it has served stays open on its side, however the client closes it (a normal close or a TCP reset), and after roughly 60 since power-on port 5025 stops answering until the scope is power-cycled. A program that opens one `Device` and keeps it is fine; many short runs (a script calling `sdsctl` per measurement) use the budget up. For those, run `sdsctl relay` once: it holds one connection to the scope and serves programs on `127.0.0.1:5025` one at a time (later ones wait their turn), clearing anything the previous program left unread. Point the programs at `127.0.0.1` instead of the scope.
 - **Pacing.** Every command is followed by `*OPC?`, sent as a separate write 20 ms later. In one packet, the scope mis-parses the command's number (siglent-sds-mcp found `TDIV 50US` becoming 1 ns). `*OPC?` answering `1` means the stream is in step, not that the setting took, because the scope accepts bad commands silently. `SetTimebase` reads its value back and reports a mismatch.
 - **Out of step means dropped.** After a timeout, a malformed binary block or an unexpected `*OPC?` reply, the connection is closed and every later call returns an `*OutOfStepError`. Reopen to continue. A late reply is never read as the answer to the next query.
 - **Replies.** `Open` discards the welcome banner, then sends `CHDR OFF`, so replies are bare values. The parser still tolerates headers, units and SI prefixes (`C1:VDIV 5.00E-01V`, `1.00GSa/s`, `7.00E+05pts`). `Measure` takes single-value parameters only; use `Query` for `PAVA? ALL`.
@@ -84,6 +86,7 @@ Run on an SDS1104X-E (reports SDS1204X-E, firmware 8.3.6.1.37R8) on 2026-12-12, 
 - **The trigger-delay sign is right:** with a 300 µs delay the triggering edge is at t = 5 µs on the waveform's time axis.
 - **`Capture`** waits for the real completion. The INR behaviour described above was found here.
 - **Other answers:** `*OPC?` after arming answers once the arm is processed (23–63 ms), and bare `PAVA?` measurements work without installing them first.
+- **`sdsctl relay`** (2026-12-14): directly, the scope stopped answering after ~58 connections since power-on, with normal and reset closes alike; through the relay, 100 connections, a frequency-response sweep, a screenshot and queries all ran over one connection to the scope.
 
 ## Known limitations
 
