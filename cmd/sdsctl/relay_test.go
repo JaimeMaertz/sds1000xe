@@ -153,14 +153,11 @@ func TestRelayReconnectsAfterScopeDrop(t *testing.T) {
 	f := newFakeScope(t)
 	addr := startRelay(t, f.ln.Addr().String())
 	openID(t, addr)
+	time.Sleep(2 * quietGap) // the relay is idle, its drain long done
 	f.dropAll()
 	time.Sleep(50 * time.Millisecond)
-	// The relay finds out on this client's drain or read; allow one failure.
-	if d, err := sds1000xe.Open(addr); err != nil {
-		t.Logf("first client after the drop: %v", err)
-	} else {
-		d.Close()
-	}
+	// The relay finds out on this client's drain and must still serve it
+	// (the scope was power-cycled under an idle relay on the bench, 2026-12-14).
 	if got := openID(t, addr); !strings.HasPrefix(got, "SER") {
 		t.Fatalf("no identity after reconnect: %q", got)
 	}

@@ -92,21 +92,30 @@ func (r *relay) handle(c net.Conn) {
 	if tc, ok := c.(*net.TCPConn); ok {
 		tc.SetNoDelay(true)
 	}
-	if r.up == nil {
-		up, err := r.dial(r.scopeAddr)
-		if err != nil {
-			r.logf("connecting to the scope at %s: %v", r.scopeAddr, err)
-			return // the client sees its connection close
+	// The scope may have been power-cycled since the last client (on the
+	// bench, 2026-12-14, the first packet then drew a reset); the drain
+	// finds that out, so reconnect once and still serve this client.
+	for attempt := 0; ; attempt++ {
+		if r.up == nil {
+			up, err := r.dial(r.scopeAddr)
+			if err != nil {
+				r.logf("connecting to the scope at %s: %v", r.scopeAddr, err)
+				return // the client sees its connection close
+			}
+			r.up = up
+			r.logf("connected to the scope at %s (the one connection this relay will use)", r.scopeAddr)
+			time.Sleep(bannerGap)
 		}
-		r.up = up
-		r.logf("connected to the scope at %s (the one connection this relay will use)", r.scopeAddr)
-		time.Sleep(bannerGap)
-	}
-	// Whatever the last client left unread (or the banner) must not reach
-	// this one: Open would take it as a reply.
-	if err := r.drain(); err != nil {
+		// Whatever the last client left unread (or the banner) must not
+		// reach this one: Open would take it as a reply.
+		err := r.drain()
+		if err == nil {
+			break
+		}
 		r.lost(err)
-		return
+		if attempt == 1 {
+			return
+		}
 	}
 	r.logf("client %s", c.RemoteAddr())
 
